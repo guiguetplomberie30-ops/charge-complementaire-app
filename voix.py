@@ -8,23 +8,33 @@ def fichier(d):
     h=0
     for c in d:h=(h*31+ord(c))&0xffffffff
     return h%N
-def mp3(w,k):
-    import lameenc
+def opus(w,k,sr=44100):
+    """Paquets Opus de 60 ms, 24 kHz mono, environ 11 kb/s, chacun précédé de sa taille (2 octets) : l'appli les décode elle-même."""
+    import av
     from scipy.signal import resample_poly
     w=np.squeeze(w).astype('float32');a=np.abs(w);s=max(.01,a.max()*.02);i=np.flatnonzero(a>s)
-    if len(i):w=w[max(0,i[0]-2200):i[-1]+3500]
-    w=resample_poly(w,80,147);w=np.concatenate([w,np.zeros(int(24000*(.02 if k==0 else .25)),'float32')])
-    e=lameenc.Encoder();e.set_bit_rate(24);e.set_in_sample_rate(24000);e.set_out_sample_rate(24000);e.set_channels(1);e.set_quality(2);e.silence()
-    return bytes(e.encode((np.clip(w,-1,1)*32767).astype('<i2').tobytes())+e.flush())
+    if len(i):w=w[max(0,i[0]-sr//20):i[-1]+sr//12]
+    if sr==44100:w=resample_poly(w,80,147)
+    w=np.concatenate([w,np.zeros(int(24000*(.02 if k==0 else .2)),'float32')])
+    c=av.CodecContext.create('libopus','w');c.sample_rate=24000;c.format='s16';c.layout='mono';c.bit_rate=12000
+    c.options={'application':'voip','frame_duration':'60','vbr':'on','compression_level':'10'};c.open();n=c.frame_size;w=np.pad(w,(0,-len(w)%n));P=[]
+    for i in range(0,len(w),n):
+        f=av.AudioFrame.from_ndarray((np.clip(w[i:i+n],-1,1)*32767).astype('<i2')[None],format='s16',layout='mono');f.sample_rate=24000;f.pts=i;P+=c.encode(f)
+    return b''.join(len(b).to_bytes(2,'little')+b for b in map(bytes,P+c.encode(None)))
 def init(l,d,v):
     global T,S,L
+    L=l
+    if l=='zh':
+        from chinois import Zh
+        T=Zh(d,v);return
     from supertonic import TTS
     T=TTS(model_dir=d,auto_download=False,intra_op_num_threads=1,inter_op_num_threads=1);S=T.get_voice_style(voice_name=v);L=l
 def un(x):
     d,(t,k)=x;t=nett(t,L,k)
+    if L=='zh':return d,opus(T.dit(t),k,24000)
     for e in range(3):
         try:
-            w,_=T.synthesize(t,voice_style=S,lang=L,total_steps=8);return d,mp3(w,k)
+            w,_=T.synthesize(t,voice_style=S,lang=L,total_steps=6);return d,opus(w,k)
         except ValueError as z:
             m=[c for c in t if repr(c) in str(z)]
             if not m:break
