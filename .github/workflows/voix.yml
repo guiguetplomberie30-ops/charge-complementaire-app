@@ -1,0 +1,22 @@
+name: voix
+on: {push: {branches: [voix-atelier-en]}}
+permissions: {contents: write}
+jobs:
+  voix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy: {fail-fast: false, matrix: {l: [en]}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -q supertonic==1.3.1 scipy lameenc huggingface_hub
+      - run: |
+          for i in 1 2 3 4 5 6; do python -c "from huggingface_hub import snapshot_download as s;s('Supertone/supertonic-3',local_dir='m',allow_patterns=['onnx/*','voice_styles/*'])" && break; sleep $((RANDOM%60+60)); done
+      - run: python voix.py ${{matrix.l}} m sortie/voix/${{matrix.l}} F1 4
+      # une branche nouvelle par langue : la branche principale n'est jamais touchée ici
+      - run: |
+          cd sortie; git init -q -b voix-${{matrix.l}}
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A; git commit -qm "Voix ${{matrix.l}}"
+          for i in 1 2 3 4 5; do git push -q "https://x-access-token:${{github.token}}@github.com/${{github.repository}}" voix-${{matrix.l}} && exit 0; sleep 20; done; exit 1
