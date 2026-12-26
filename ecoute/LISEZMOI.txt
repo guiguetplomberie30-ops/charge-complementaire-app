@@ -1,4 +1,0 @@
-Moteur d'ecoute de FrigoTerrain, execute dans le telephone.
-- Whisper base (OpenAI), licence MIT, conversion onnx-community, encodeur modifie pour les sons courts.
-- Silero VAD, licence MIT.
-- ONNX Runtime Web 1.18.0 (Microsoft), licence MIT.
