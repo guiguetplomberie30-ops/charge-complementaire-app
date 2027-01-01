@@ -1,0 +1,31 @@
+# Enregistre seulement les morceaux qui manquent aux 36 voix en ligne. À pousser dans une branche orpheline « voix-janv17 » de charge-complementaire-app,
+# avec voix.py nett.py nombres.py manque.py chinois.py kokoro_zh.json et listes/ (voix/listes.js). Résultat : une branche voix-janv17-LANGUE-f/h, à fondre avec fusion.py.
+name: voix-janv17
+on: {push: {branches: [voix-janv17]}}
+permissions: {contents: write}
+jobs:
+  voix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy: {fail-fast: false, matrix: {l: [fr,en,es,pt,de,it,nl,pl,ro,tr,ru,ar,zh,ja,ko,vi,hi,id], g: [f,h]}}
+    env: {V: "${{matrix.l}}-${{matrix.g}}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -q num2words scipy av huggingface_hub numpy ${{matrix.l == 'zh' && '"misaki[zh]>=0.9" onnxruntime' || 'supertonic==1.3.1'}}
+      - run: |
+          case $V in de-h|tr-h) R=frigoterrain-voix2;; fr-*|es-*|de-*|it-*|pt-f) R=charge-complementaire-app;; pl-*|ro-*|tr-*|ru-*|ar-*) R=frigoterrain-voix;; nl-*|vi-*|hi-*|id-*) R=frigoterrain-voix2;; *) R=frigoterrain-app;; esac
+          for i in 1 2 3; do rm -rf site; git clone -q --depth 1 --filter=blob:none --no-checkout https://github.com/${{github.repository_owner}}/$R site && git -C site sparse-checkout set --no-cone "/voix/$V/" && git -C site checkout -q && break; sleep 20; done
+          python manque.py ${{matrix.l}} site/voix/$V
+      - run: |
+          if [ ${{matrix.l}} = zh ]; then R=onnx-community/Kokoro-82M-v1.1-zh-ONNX P="'onnx/model.onnx','voices/*','config.json'"; else R=Supertone/supertonic-3 P="'onnx/*','voice_styles/*'"; fi
+          for i in 1 2 3 4 5 6; do python -c "from huggingface_hub import snapshot_download as s;s('$R',local_dir='m',allow_patterns=[$P])" && break; sleep $((RANDOM%60+60)); done
+      - run: |
+          case $V in zh-f) S=zf_001;; zh-h) S=zm_010;; *-f) S=F1;; *) S=M1;; esac
+          python voix.py ${{matrix.l}} m sortie/voix/$V $S 4
+      - run: |
+          cd sortie; git init -q -b voix-janv17-$V
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A; git commit -qm "Voix $V : morceaux ajoutés"
+          for i in 1 2 3 4 5; do git push -qf "https://x-access-token:${{github.token}}@github.com/${{github.repository}}" voix-janv17-$V && exit 0; sleep 20; done; exit 1
